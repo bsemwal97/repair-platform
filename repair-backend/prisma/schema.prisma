@@ -1,0 +1,805 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  CUSTOMER
+  WORKER
+  CONTRACTOR
+  COMPANY
+  LABOUR_SUPPLIER
+  ADMIN
+}
+
+enum KycStatus {
+  NOT_SUBMITTED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+  DELETED
+}
+
+enum OtpChannel {
+  SMS
+  EMAIL
+}
+
+enum OtpPurpose {
+  PHONE_VERIFICATION
+  EMAIL_VERIFICATION
+  LOGIN_2FA
+  PASSWORD_RESET
+  JOB_START
+  JOB_COMPLETION
+}
+
+enum BookingType {
+  INSTANT
+  SCHEDULED
+  EMERGENCY
+}
+
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum PricingType {
+  HOURLY
+  DAILY
+  PROJECT_BASED
+}
+
+enum WorkerRoleInBooking {
+  LEAD
+  ASSISTANT
+}
+
+enum PaymentType {
+  ADVANCE
+  FINAL
+}
+
+enum PaymentStatus {
+  PENDING
+  HELD
+  RELEASED
+  REFUNDED
+  FAILED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NET_BANKING
+  WALLET
+}
+
+enum SosTriggerType {
+  CUSTOMER
+  WORKER
+  SYSTEM
+}
+
+enum SosStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+  FALSE_ALARM
+}
+
+enum EscalationLevel {
+  LEVEL_1_PUSH
+  LEVEL_2_SMS
+  LEVEL_3_CALL
+  LEVEL_4_EMERGENCY_CONTACT
+  LEVEL_5_POLICE_SUGGESTED
+}
+
+enum ProductCategory {
+  TOOLS
+  PAINT
+  PLUMBING_ITEMS
+  ELECTRICAL_ITEMS
+  FURNITURE
+  CONSTRUCTION_MATERIALS
+}
+
+enum ProductStatus {
+  ACTIVE
+  OUT_OF_STOCK
+  DELISTED
+}
+
+enum OrderStatus {
+  PLACED
+  CONFIRMED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  VOICE_NOTE
+  PDF
+  LOCATION
+}
+
+enum NotificationType {
+  BOOKING
+  WORKER_ARRIVAL
+  PAYMENT
+  JOB_STARTED
+  JOB_FINISHED
+  SAFETY_ALERT
+  REVIEW_REMINDER
+  CHAT_MESSAGE
+  MARKETPLACE_ORDER
+}
+
+enum PayrollStatus {
+  PENDING
+  PAID
+  VOID
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1 — Users, Auth, KYC
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String        @id @default(uuid())
+  fullName      String
+  email         String?       @unique
+  phone         String        @unique
+  passwordHash  String
+  role          Role          @default(CUSTOMER)
+  status        AccountStatus @default(ACTIVE)
+
+  emailVerified Boolean       @default(false)
+  phoneVerified Boolean       @default(false)
+
+  refreshTokens RefreshToken[]
+  workerProfile WorkerProfile?
+  kyc           KycDocument[]
+  auditLogs     AuditLog[]
+  otps          OtpVerification[]
+  uploadedFiles UploadedFile[]
+
+  bookingsAsCustomer Booking[]       @relation("CustomerBookings")
+  bookingsAsWorker   Booking[]       @relation("WorkerBookings")
+  assignedBookings   BookingWorker[] @relation("AssignedBookings")
+
+  locationPings   LocationPing[]
+  sosAlerts       SosAlert[]        @relation("TriggeredSosAlerts")
+  trustedContacts TrustedContact[]
+
+  productsSold    Product[]         @relation("SellerProducts")
+  marketplaceOrders MarketplaceOrder[] @relation("BuyerOrders")
+
+  chatMessages    ChatMessage[]
+  notifications   Notification[]
+
+  contractorTeam  ContractorTeamMember[] @relation("ContractorTeam")
+  teamMemberships ContractorTeamMember[] @relation("TeamMembership")
+  equipment       Equipment[]            @relation("ContractorEquipment")
+
+  reviewsGiven    Review[] @relation("CustomerReviews")
+  reviewsReceived Review[] @relation("WorkerReviews")
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceInfo String?
+  ipAddress String?
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
+
+model WorkerProfile {
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  categories     String[]  @default([])
+  skills         String[]  @default([])
+  languages      String[]  @default([])
+  experienceYrs  Int       @default(0)
+  bio            String?
+
+  portfolioImages String[] @default([])
+  portfolioVideos String[] @default([])
+  certificates    String[] @default([])
+
+  hourlyRate     Decimal?  @db.Decimal(10, 2)
+  dailyRate      Decimal?  @db.Decimal(10, 2)
+  serviceRadiusKm Int      @default(5)
+
+  // Worker's operating base location — used by the auto-matching engine to
+  // rank candidates by distance for instant bookings with no preferred worker.
+  baseLatitude   Float?
+  baseLongitude  Float?
+
+  isAvailable    Boolean   @default(true)
+  emergencyAvailable Boolean @default(false)
+  workingHoursStart String? // e.g. "09:00"
+  workingHoursEnd   String? // e.g. "19:00"
+
+  ratingAvg      Decimal   @default(0) @db.Decimal(3, 2)
+  ratingCount    Int       @default(0)
+
+  kycStatus      KycStatus @default(NOT_SUBMITTED)
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@map("worker_profiles")
+}
+
+// Sensitive KYC identifiers (Aadhaar/PAN) are stored ENCRYPTED, never plain text.
+// See src/utils/encryption.ts (AES-256-GCM). Only last 4 digits kept for display.
+model KycDocument {
+  id                String    @id @default(uuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  docType           String    // AADHAAR | PAN | TRADE_CERTIFICATE | POLICE_VERIFICATION | ADDRESS_PROOF
+  encryptedValue     String    // AES-256-GCM ciphertext (base64)
+  iv                String    // initialization vector (base64)
+  authTag           String    // GCM auth tag (base64)
+  last4             String?   // last 4 chars for masked display, non-sensitive
+  fileUrl           String?   // uploaded scan/photo (S3/Cloudinary), if applicable
+
+  status            KycStatus @default(PENDING)
+  verifiedBy        String?   // admin user id
+  verifiedAt        DateTime?
+  rejectionReason   String?
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("kyc_documents")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  metadata  Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 — OTP Verification, File Uploads
+// ---------------------------------------------------------------------------
+
+model OtpVerification {
+  id          String     @id @default(uuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  channel     OtpChannel
+  purpose     OtpPurpose
+  destination String     // phone number or email the OTP was sent to
+  codeHash    String     // OTP is hashed, never stored in plain text
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  verified    Boolean    @default(false)
+  expiresAt   DateTime
+
+  createdAt   DateTime   @default(now())
+
+  @@index([userId, purpose])
+  @@map("otp_verifications")
+}
+
+model UploadedFile {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  category    String   // PORTFOLIO_IMAGE | PORTFOLIO_VIDEO | CERTIFICATE | KYC_SCAN | PROFILE_PHOTO
+  provider    String   // s3 | cloudinary
+  url         String
+  publicId    String?  // cloudinary public_id, for deletion
+  mimeType    String
+  sizeBytes   Int
+
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@map("uploaded_files")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 — Booking System, Escrow-style Payments
+// ---------------------------------------------------------------------------
+
+model Booking {
+  id              String        @id @default(uuid())
+
+  customerId      String
+  customer        User          @relation("CustomerBookings", fields: [customerId], references: [id])
+
+  // Single-worker jobs use primaryWorkerId directly; contractor/multi-worker
+  // jobs additionally populate BookingWorker rows.
+  primaryWorkerId String?
+  primaryWorker   User?         @relation("WorkerBookings", fields: [primaryWorkerId], references: [id])
+
+  category        String
+  type            BookingType
+  status          BookingStatus @default(PENDING)
+  pricingType     PricingType
+  materialIncluded Boolean      @default(false)
+
+  addressText     String
+  latitude        Float?
+  longitude       Float?
+  scheduledAt     DateTime?
+
+  estimatedCost   Decimal       @db.Decimal(10, 2)
+  finalCost       Decimal?      @db.Decimal(10, 2)
+  advanceAmount   Decimal?      @db.Decimal(10, 2)
+
+  // Job start OTP: system sends to customer, worker enters it on arrival.
+  startOtpHash        String?
+  startOtpExpiresAt   DateTime?
+  startedAt           DateTime?
+
+  // Job completion OTP: system sends to customer, worker enters it to close out.
+  completionOtpHash      String?
+  completionOtpExpiresAt DateTime?
+  completedAt            DateTime?
+
+  cancelledAt     DateTime?
+  cancelReason    String?
+
+  workers         BookingWorker[]
+  payments        Payment[]
+
+  trackingSession JobTrackingSession?
+  locationPings   LocationPing[]
+  sosAlerts       SosAlert[]
+  chatThread      ChatThread?
+  review          Review?
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([customerId])
+  @@index([primaryWorkerId])
+  @@map("bookings")
+}
+
+model BookingWorker {
+  id        String              @id @default(uuid())
+  bookingId String
+  booking   Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  workerId  String
+  worker    User                @relation("AssignedBookings", fields: [workerId], references: [id])
+  role      WorkerRoleInBooking @default(ASSISTANT)
+  assignedAt DateTime           @default(now())
+
+  @@unique([bookingId, workerId])
+  @@map("booking_workers")
+}
+
+model Payment {
+  id           String        @id @default(uuid())
+  bookingId    String
+  booking      Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  type         PaymentType
+  amount       Decimal       @db.Decimal(10, 2)
+  method       PaymentMethod
+  status       PaymentStatus @default(PENDING)
+
+  gatewayProvider String?    // razorpay | stripe
+  gatewayOrderId  String?
+  gatewayPaymentId String?
+
+  heldAt       DateTime?
+  releasedAt   DateTime?
+  refundedAt   DateTime?
+
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([bookingId])
+  @@map("payments")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 — GPS Tracking & Safety/SOS Protocol
+// ---------------------------------------------------------------------------
+
+
+ // One row per GPS ping during an active job. Only written while a booking
+ // is IN_PROGRESS and only with prior consent (see JobTrackingSession.consentGiven).
+ 
+model LocationPing {
+  id         String   @id @default(uuid())
+  bookingId  String
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  userId     String   // whose device this ping came from (worker or customer)
+  user       User     @relation(fields: [userId], references: [id])
+
+  latitude   Float
+  longitude  Float
+  accuracyM  Float?
+  recordedAt DateTime @default(now())
+
+  @@index([bookingId, recordedAt])
+  @@map("location_pings")
+}
+
+
+ // Tracks job timeline milestones and cumulative safety-monitoring state
+ //for a single booking. One row per booking.
+ 
+model JobTrackingSession {
+  id               String    @id @default(uuid())
+  bookingId        String    @unique
+  booking          Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  consentGiven     Boolean   @default(false)
+  consentGivenAt   DateTime?
+
+  arrivalAt        DateTime?
+  jobStartAt       DateTime?
+  breakStartAt     DateTime?
+  breakEndAt       DateTime?
+  totalBreakSeconds Int      @default(0)
+  finishAt         DateTime?
+
+  estimatedDurationMin Int?
+  lastPingAt       DateTime?
+  lastKnownLat     Float?
+  lastKnownLng     Float?
+
+  // Safety monitoring state
+  lastCheckInAt    DateTime?
+  currentEscalationLevel EscalationLevel?
+  monitoringActive Boolean   @default(true)
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@map("job_tracking_sessions")
+}
+
+model SosAlert {
+  id                String          @id @default(uuid())
+  bookingId         String
+  booking           Booking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  triggeredBy       SosTriggerType
+  triggeredByUserId String?
+  triggeredByUser   User?           @relation("TriggeredSosAlerts", fields: [triggeredByUserId], references: [id])
+
+  status            SosStatus       @default(ACTIVE)
+  latitude          Float?
+  longitude         Float?
+  reason            String?         // e.g. "manual SOS", "no response after L4 escalation"
+
+  escalationLevel   EscalationLevel @default(LEVEL_1_PUSH)
+  policeNotifiedSuggested Boolean   @default(false)
+
+  acknowledgedAt    DateTime?
+  resolvedAt        DateTime?
+  resolvedBy        String?
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([bookingId])
+  @@map("sos_alerts")
+}
+
+model TrustedContact {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name      String
+  phone     String
+  relation  String?  // e.g. "Spouse", "Parent", "Friend"
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("trusted_contacts")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6 — Marketplace (workers selling tools/materials)
+// ---------------------------------------------------------------------------
+
+model Product {
+  id          String          @id @default(uuid())
+  sellerId    String
+  seller      User            @relation("SellerProducts", fields: [sellerId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String
+  category    ProductCategory
+  priceINR    Decimal         @db.Decimal(10, 2)
+  stockQty    Int             @default(0)
+  images      String[]        @default([])
+  status      ProductStatus   @default(ACTIVE)
+
+  orderItems  OrderItem[]
+
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([sellerId])
+  @@index([category])
+  @@map("products")
+}
+
+model MarketplaceOrder {
+  id           String      @id @default(uuid())
+  buyerId      String
+  buyer        User        @relation("BuyerOrders", fields: [buyerId], references: [id])
+
+  status       OrderStatus @default(PLACED)
+  totalAmount  Decimal     @db.Decimal(10, 2)
+
+  shippingAddress String
+  cancelReason    String?
+
+  items        OrderItem[]
+
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([buyerId])
+  @@map("marketplace_orders")
+}
+
+model OrderItem {
+  id         String           @id @default(uuid())
+  orderId    String
+  order      MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product          @relation(fields: [productId], references: [id])
+
+  quantity   Int
+  unitPriceINR Decimal        @db.Decimal(10, 2) // snapshot of price at time of order
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Chat & Notifications
+// ---------------------------------------------------------------------------
+
+
+ // One conversation thread per booking (customer <-> worker/contractor <-> labour).
+ // Scoping chat to a booking keeps access control simple: only booking
+ // participants can read/write, reusing the same assertParticipant pattern
+  //already used by tracking/safety.
+ 
+model ChatThread {
+  id        String        @id @default(uuid())
+  bookingId String        @unique
+  booking   Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  messages  ChatMessage[]
+
+  createdAt DateTime      @default(now())
+
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id         String      @id @default(uuid())
+  threadId   String
+  thread     ChatThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User        @relation(fields: [senderId], references: [id])
+
+  type       MessageType @default(TEXT)
+  content    String      // text body, or URL for IMAGE/VIDEO/VOICE_NOTE/PDF, or "lat,lng" for LOCATION
+  readAt     DateTime?
+
+  createdAt  DateTime    @default(now())
+
+  @@index([threadId, createdAt])
+  @@map("chat_messages")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  type      NotificationType
+  title     String
+  body      String
+  metadata  Json?            // e.g. { bookingId, orderId } for deep-linking
+  readAt    DateTime?
+
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// ---------------------------------------------------------------------------
+// Contractor Module — Team Management, Attendance, Equipment Tracking
+// ---------------------------------------------------------------------------
+
+model ContractorTeamMember {
+  id           String   @id @default(uuid())
+  contractorId String
+  contractor   User     @relation("ContractorTeam", fields: [contractorId], references: [id], onDelete: Cascade)
+  workerId     String
+  worker       User     @relation("TeamMembership", fields: [workerId], references: [id])
+
+  roleTitle    String?  // e.g. "Electrician Helper", free text — distinct from the platform Role enum
+  active       Boolean  @default(true)
+  payRatePerHour Decimal? @db.Decimal(10, 2) // internal rate the contractor pays this member — separate from WorkerProfile.hourlyRate (which is customer-facing)
+
+  attendance   Attendance[]
+  payrollRecords PayrollRecord[]
+
+  joinedAt     DateTime @default(now())
+
+  @@unique([contractorId, workerId])
+  @@index([contractorId])
+  @@map("contractor_team_members")
+}
+
+model Attendance {
+  id            String                @id @default(uuid())
+  teamMemberId  String
+  teamMember    ContractorTeamMember  @relation(fields: [teamMemberId], references: [id], onDelete: Cascade)
+  bookingId     String?               // optional link to the job worked that day
+
+  date          DateTime              @db.Date
+  checkInAt     DateTime?
+  checkInLat    Float?
+  checkInLng    Float?
+  checkOutAt    DateTime?
+  checkOutLat   Float?
+  checkOutLng   Float?
+  locationVerified Boolean?           // null = no booking/GPS to verify against; true/false = within/outside threshold
+  hoursWorked   Float?
+  notes         String?
+
+  createdAt     DateTime              @default(now())
+
+  @@unique([teamMemberId, date])
+  @@index([teamMemberId])
+  @@map("attendance_records")
+}
+
+model Equipment {
+  id               String   @id @default(uuid())
+  contractorId     String
+  contractor       User     @relation("ContractorEquipment", fields: [contractorId], references: [id], onDelete: Cascade)
+
+  name             String
+  category         String?
+  quantityTotal    Int      @default(1)
+  quantityAvailable Int     @default(1)
+  condition        String?  // e.g. "Good", "Needs repair"
+
+  assignments      EquipmentAssignment[]
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([contractorId])
+  @@map("equipment")
+}
+
+model EquipmentAssignment {
+  id          String    @id @default(uuid())
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  bookingId   String
+
+  quantity    Int       @default(1)
+  assignedAt  DateTime  @default(now())
+  returnedAt  DateTime?
+
+  @@index([equipmentId])
+  @@index([bookingId])
+  @@map("equipment_assignments")
+}
+
+
+ // summed Attendance.hoursWorked × ContractorTeamMember.payRatePerHour.
+ //This is a tracking/record-keeping ledger, not a real money-movement
+ // integration — contractors commonly pay their crew via UPI outside the
+ // platform and use this to keep a record. Wiring an actual payout (e.g.
+ //Razorpay Payouts API) is a distinct integration from the customer-facing
+ // paymentGateway.ts and is tracked as a follow-up in TODO.md.
+ 
+model PayrollRecord {
+  id           String               @id @default(uuid())
+  teamMemberId String
+  teamMember   ContractorTeamMember @relation(fields: [teamMemberId], references: [id], onDelete: Cascade)
+
+  periodStart  DateTime             @db.Date
+  periodEnd    DateTime             @db.Date
+  totalHours   Float
+  ratePerHour  Decimal              @db.Decimal(10, 2)
+  amount       Decimal              @db.Decimal(10, 2)
+
+  status       PayrollStatus        @default(PENDING)
+  paidAt       DateTime?
+  notes        String?
+
+  createdAt    DateTime             @default(now())
+
+  @@index([teamMemberId])
+  @@map("payroll_records")
+}
+
+// ---------------------------------------------------------------------------
+// Ratings & Reviews
+// ---------------------------------------------------------------------------
+
+model Review {
+  id         String   @id @default(uuid())
+  bookingId  String   @unique // one review per booking — enforced at the DB level
+  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  customerId String
+  customer   User     @relation("CustomerReviews", fields: [customerId], references: [id])
+  workerId   String
+  worker     User     @relation("WorkerReviews", fields: [workerId], references: [id])
+
+  rating     Int      // 1-5
+  comment    String?
+
+  createdAt  DateTime @default(now())
+
+  @@index([workerId])
+  @@map("reviews")
+}

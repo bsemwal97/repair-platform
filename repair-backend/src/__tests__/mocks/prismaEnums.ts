@@ -1,0 +1,39 @@
+// Auto-generated from prisma/schema.prisma enum definitions.
+// Prisma's generated client normally provides these as runtime JS objects
+// (e.g. `Role.ADMIN === 'ADMIN'`), but this sandbox cannot run `npx prisma
+// generate` (see TODO.md "Known Environment Limitation"), so route files that
+// reference enum members at module-load time (e.g. `authorize(Role.ADMIN)`)
+// would otherwise crash on `undefined`. This mock supplies the same shape so
+// integration tests can load the real app.ts / route files.
+//
+// Regenerate by re-running the extraction script if schema.prisma enums change.
+export const prismaEnumMocks = {
+  Role: { CUSTOMER: 'CUSTOMER', WORKER: 'WORKER', CONTRACTOR: 'CONTRACTOR', COMPANY: 'COMPANY', LABOUR_SUPPLIER: 'LABOUR_SUPPLIER', ADMIN: 'ADMIN' },
+  KycStatus: { NOT_SUBMITTED: 'NOT_SUBMITTED', PENDING: 'PENDING', VERIFIED: 'VERIFIED', REJECTED: 'REJECTED' },
+  AccountStatus: { ACTIVE: 'ACTIVE', SUSPENDED: 'SUSPENDED', BANNED: 'BANNED', DELETED: 'DELETED' },
+  OtpChannel: { SMS: 'SMS', EMAIL: 'EMAIL' },
+ OtpPurpose: {
+  PHONE_VERIFICATION: 'PHONE_VERIFICATION',
+  EMAIL_VERIFICATION: 'EMAIL_VERIFICATION',
+  LOGIN_2FA: 'LOGIN_2FA',
+  PASSWORD_RESET: 'PASSWORD_RESET',
+  JOB_START: 'JOB_START',
+  JOB_COMPLETION: 'JOB_COMPLETION'
+},
+  BookingType: { INSTANT: 'INSTANT', SCHEDULED: 'SCHEDULED', EMERGENCY: 'EMERGENCY' },
+  BookingStatus: { PENDING: 'PENDING', ACCEPTED: 'ACCEPTED', IN_PROGRESS: 'IN_PROGRESS', COMPLETED: 'COMPLETED', CANCELLED: 'CANCELLED', DISPUTED: 'DISPUTED' },
+  PricingType: { HOURLY: 'HOURLY', DAILY: 'DAILY', PROJECT_BASED: 'PROJECT_BASED' },
+  WorkerRoleInBooking: { LEAD: 'LEAD', ASSISTANT: 'ASSISTANT' },
+  PaymentType: { ADVANCE: 'ADVANCE', FINAL: 'FINAL' },
+  PaymentStatus: { PENDING: 'PENDING', HELD: 'HELD', RELEASED: 'RELEASED', REFUNDED: 'REFUNDED', FAILED: 'FAILED' },
+  PaymentMethod: { UPI: 'UPI', CARD: 'CARD', NET_BANKING: 'NET_BANKING', WALLET: 'WALLET' },
+  SosTriggerType: { CUSTOMER: 'CUSTOMER', WORKER: 'WORKER', SYSTEM: 'SYSTEM' },
+  SosStatus: { ACTIVE: 'ACTIVE', ACKNOWLEDGED: 'ACKNOWLEDGED', RESOLVED: 'RESOLVED', FALSE_ALARM: 'FALSE_ALARM' },
+  EscalationLevel: { LEVEL_1_PUSH: 'LEVEL_1_PUSH', LEVEL_2_SMS: 'LEVEL_2_SMS', LEVEL_3_CALL: 'LEVEL_3_CALL', LEVEL_4_EMERGENCY_CONTACT: 'LEVEL_4_EMERGENCY_CONTACT', LEVEL_5_POLICE_SUGGESTED: 'LEVEL_5_POLICE_SUGGESTED' },
+  ProductCategory: { TOOLS: 'TOOLS', PAINT: 'PAINT', PLUMBING_ITEMS: 'PLUMBING_ITEMS', ELECTRICAL_ITEMS: 'ELECTRICAL_ITEMS', FURNITURE: 'FURNITURE', CONSTRUCTION_MATERIALS: 'CONSTRUCTION_MATERIALS' },
+  ProductStatus: { ACTIVE: 'ACTIVE', OUT_OF_STOCK: 'OUT_OF_STOCK', DELISTED: 'DELISTED' },
+  OrderStatus: { PLACED: 'PLACED', CONFIRMED: 'CONFIRMED', SHIPPED: 'SHIPPED', DELIVERED: 'DELIVERED', CANCELLED: 'CANCELLED' },
+  MessageType: { TEXT: 'TEXT', IMAGE: 'IMAGE', VIDEO: 'VIDEO', VOICE_NOTE: 'VOICE_NOTE', PDF: 'PDF', LOCATION: 'LOCATION' },
+  NotificationType: { BOOKING: 'BOOKING', WORKER_ARRIVAL: 'WORKER_ARRIVAL', PAYMENT: 'PAYMENT', JOB_STARTED: 'JOB_STARTED', JOB_FINISHED: 'JOB_FINISHED', SAFETY_ALERT: 'SAFETY_ALERT', REVIEW_REMINDER: 'REVIEW_REMINDER', CHAT_MESSAGE: 'CHAT_MESSAGE', MARKETPLACE_ORDER: 'MARKETPLACE_ORDER' },
+  PayrollStatus: { PENDING: 'PENDING', PAID: 'PAID', VOID: 'VOID' },
+};
