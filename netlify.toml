@@ -1,0 +1,20 @@
+# The deployable site is the Vite + React frontend in repair-frontend/.
+# (repair-backend/ is a separate Express API and is not part of this build.)
+[build]
+  base = "repair-frontend"
+  # Install from the lockfile first (dev deps included: tsc and vite are
+  # devDependencies) so the build works even when dependencies aren't
+  # pre-installed.
+  command = "npm ci --include=dev && npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Vite 8 requires Node ^20.19 or >=22.12
+  NODE_VERSION = "22"
+
+# The app uses client-side routing (BrowserRouter), so deep links like
+# /login or /bookings/123 must fall back to index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
